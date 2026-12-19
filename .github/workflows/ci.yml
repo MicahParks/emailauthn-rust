@@ -1,0 +1,80 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    name: Rust ${{ matrix.rust }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - rust: rust-version
+          - rust: stable
+            live: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Toolchain
+        env:
+          RUST: ${{ matrix.rust }}
+        run: |
+          toolchain="$RUST"
+          if [ "$toolchain" = rust-version ]; then
+            toolchain="$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml)"
+          fi
+          rustup toolchain install "$toolchain" --profile minimal --component clippy,rustfmt
+          rustup override set "$toolchain"
+          rustc --version
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: ${{ matrix.rust }}
+      - if: matrix.live
+        run: cargo fmt --check
+      - if: matrix.live
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+      - name: Live settings
+        id: live
+        if: matrix.live
+        env:
+          API_KEY: ${{ secrets.EMAILAUTHN_API_KEY }}
+          PUBLISHABLE_KEY: ${{ secrets.EMAILAUTHN_PUBLISHABLE_KEY }}
+          BASE_URL: ${{ vars.EMAILAUTHN_BASE_URL }}
+          ISSUER: ${{ vars.EMAILAUTHN_ISSUER }}
+        run: |
+          if [ -z "$API_KEY" ]; then
+            echo "::notice::EMAILAUTHN_API_KEY is not set; no live round trip"
+            exit 0
+          fi
+          if [ -z "$ISSUER" ]; then
+            echo "::warning::EMAILAUTHN_ISSUER is not set; the round trip skips what needs it"
+          fi
+          {
+            echo "EMAILAUTHN_API_KEY=$API_KEY"
+            if [ -n "$PUBLISHABLE_KEY" ]; then echo "EMAILAUTHN_PUBLISHABLE_KEY=$PUBLISHABLE_KEY"; fi
+            if [ -n "$BASE_URL" ]; then echo "EMAILAUTHN_BASE_URL=$BASE_URL"; fi
+            if [ -n "$ISSUER" ]; then echo "EMAILAUTHN_ISSUER=$ISSUER"; fi
+          } >> "$GITHUB_ENV"
+          echo "run=true" >> "$GITHUB_OUTPUT"
+      - name: Round trip
+        if: steps.live.outputs.run == 'true'
+        run: cargo run --locked --example roundtrip
