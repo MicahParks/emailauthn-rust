@@ -7911,7 +7911,8 @@ impl ::buffa::Enumeration for AuthFactor {
 pub enum PasswordChangeReason {
     PASSWORD_CHANGE_REASON_UNSPECIFIED = 0i32,
     PASSWORD_CHANGE_REASON_RESET = 1i32,
-    /// The policy collects a password from a new user.
+    /// The policy collects a password at sign-up. Also asked of a user whose earlier password the
+    /// first proof of their address removed.
     PASSWORD_CHANGE_REASON_SIGN_UP = 2i32,
     /// A secret-key caller or an admin required a change.
     PASSWORD_CHANGE_REASON_REQUIRED = 3i32,
